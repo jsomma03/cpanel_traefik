@@ -86,7 +86,6 @@ services:
       - ./observability/crowdsec-acquis.yaml:/etc/crowdsec/acquis.yaml:ro
       - crowdsec-config:/etc/crowdsec
       - crowdsec-db:/var/lib/crowdsec/data
-      - traefiksec-logs:/var/log/traefik:ro
       - traefik-logs:/var/log/traefik-main:ro
     restart: unless-stopped
 
