@@ -1,0 +1,11 @@
+# CrowdSec: fuentes de logs a analizar (detección por comportamiento).
+# Lee los access logs JSON de la instancia endurecida (volumen compartido).
+filenames:
+  - /var/log/traefik/access.log
+labels:
+  type: traefik
+---
+filenames:
+  - /var/log/traefik-main/access.log
+labels:
+  type: traefik

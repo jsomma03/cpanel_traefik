@@ -1,0 +1,99 @@
+name: cpanel-traefik
+
+services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "${PANEL_PORT:-80}:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-cpanel}:${POSTGRES_PASSWORD:-cpanel}@postgres:5432/${POSTGRES_DB:-cpanel}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-480}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cpanel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cpanel}
+      POSTGRES_DB: ${POSTGRES_DB:-cpanel}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cpanel}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # consul:
+  #   image: hashicorp/consul:1.19
+  #   command: agent -dev -client=0.0.0.0
+  #   restart: unless-stopped
+
+  # promtail:
+  #   image: grafana/promtail:3.1.0
+  #   command: -config.file=/etc/promtail/promtail-config.yml
+  #   volumes:
+  #     - ./observability/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+  #     - traefik-logs:/var/log/traefik:ro
+  #     - traefik2-logs:/var/log/traefik2:ro
+  #     - traefik3-logs:/var/log/traefik3:ro
+  #     - traefiksec-logs:/var/log/traefiksec:ro
+  #   restart: unless-stopped
+
+  # Instancia Traefik de ejemplo, gestionada por el panel via Redis KV
+  traefik:
+    image: traefik:v3.1
+    volumes:
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - traefik-logs:/var/log/traefik
+    ports:
+      - "${TRAEFIK_HTTP_PORT:-8080}:80"
+      - "${TRAEFIK_API_PORT:-8081}:8081"
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --notify-keyspace-events KEA
+    volumes:
+      - redisdata:/data
+    restart: unless-stopped
+
+  # ── Seguridad en profundidad ────────────────────────────────────────────
+  # CrowdSec: motor de detección (analiza access logs) + LAPI para el bouncer.
+  # El plugin bouncer de traefiksec consulta decisiones acá.
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.6.4
+    environment:
+      COLLECTIONS: "crowdsecurity/traefik crowdsecurity/http-cve crowdsecurity/base-http-scenarios"
+      # Pre-registra la API key del bouncer (misma que se pone en el middleware del panel)
+      BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:-cambiame-bouncer-key}
+    volumes:
+      - ./observability/crowdsec-acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - crowdsec-config:/etc/crowdsec
+      - crowdsec-db:/var/lib/crowdsec/data
+      - traefiksec-logs:/var/log/traefik:ro
+      - traefik-logs:/var/log/traefik-main:ro
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  promdata:
+  traefik-logs:
+  crowdsec-config:
+  crowdsec-db:
